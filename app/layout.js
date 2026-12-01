@@ -13,7 +13,7 @@ export const metadata = {
   description: 'Scripture, one swipe at a time.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Scrooolls', statusBarStyle: 'default' },
-  icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
+  icons: { icon: [{ url: '/icons/favicon-32.png', sizes: '32x32' }, { url: '/icons/icon-192.png', sizes: '192x192' }], apple: '/icons/apple-touch-icon.png' },
 };
 
 export const viewport = {

@@ -10,7 +10,7 @@ import VerseSheet from './VerseSheet';
 import { PartnerLogo } from './PartnerHeader';
 import { loadPartners, myFollows, setFollow } from '@/lib/partners';
 import { useActivity } from '@/lib/useActivity';
-import { Bell, Check, Down, Up } from './Icons';
+import { Bell, Check, Down, Up, Wordmark } from './Icons';
 
 export default function Feed({ profile }) {
   const router = useRouter();
@@ -158,7 +158,7 @@ export default function Feed({ profile }) {
   return (
     <div className="feed">
       <header className="feed-head">
-        <div className="brand">Scrooolls</div>
+        <Wordmark height={22} />
         <div className="row" style={{ gap: 6 }}>
           <span className="small muted" style={{ fontWeight: 600 }}>{counter}</span>
           <Link href="/discover" className="btn outline small" style={{ height: 36, borderRadius: 999 }}>Discover</Link>

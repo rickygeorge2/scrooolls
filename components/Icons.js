@@ -6,8 +6,14 @@ export const Down = ({ c = '#15171C' }) => <svg width="18" height="18" viewBox="
 export const Bell = ({ c = '#FFC93C' }) => <svg width="20" height="20" viewBox="0 0 24 24" stroke={c} {...base}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>;
 export const Download = ({ c = '#FFC93C' }) => <svg width="20" height="20" viewBox="0 0 24 24" stroke={c} {...base}><path d="M12 3v12" /><path d="M7 10l5 5 5-5" /><path d="M5 21h14" /></svg>;
 export const Check = ({ c = '#15171C' }) => <svg width="30" height="30" viewBox="0 0 24 24" stroke={c} {...base} strokeWidth="2.4"><path d="M20 6L9 17l-5-5" /></svg>;
+// Scrooolls mark on a black tile (the app icon look)
 export const Logo = ({ size = 40 }) => (
-  <div style={{ width: size, height: size, borderRadius: size * 0.3, background: '#15171C', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-    <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" stroke="#FFC93C" {...base} strokeWidth="2.2"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
+  <div style={{ width: size, height: size, borderRadius: size * 0.28, background: '#141614', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+    <img src="/brand/mark-yellow.svg" alt="" aria-hidden="true" style={{ height: size * 0.56, width: 'auto' }} />
   </div>
+);
+
+// Full "Scrooolls" wordmark. tone="dark" for light backgrounds, "yellow" for dark ones.
+export const Wordmark = ({ height = 24, tone = 'dark' }) => (
+  <img src={tone === 'yellow' ? '/brand/wordmark-yellow.svg' : '/brand/wordmark-black.svg'} alt="Scrooolls" style={{ height, width: 'auto', display: 'block' }} />
 );

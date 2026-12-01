@@ -64,12 +64,26 @@ function DailyBars({ title, data, field, format = num }) {
   );
 }
 
-export default function Analytics({ flash = () => {} }) {
+export default function Analytics({ flash = () => {}, meId }) {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [deleting, setDeleting] = useState(null);
+
+  async function changeAdmin(p, make) {
+    const who = (p.name || p.email);
+    const msg = make
+      ? `Make ${who} an admin?\n\nThey’ll be able to do everything you can: publish and delete stories, approve contributors and partners, send notifications, delete people and make other admins.`
+      : `Remove admin access from ${who}?`;
+    if (!window.confirm(msg)) return;
+    setDeleting(p.id);
+    const { error } = await supabase.rpc('set_admin', { p_user: p.id, p_make: make });
+    setDeleting(null);
+    if (error) return flash(error.message);
+    flash(make ? `${who} is now an admin` : `${who} is no longer an admin`);
+    load();
+  }
 
   async function removePerson(p) {
     const who = (p.name || 'this person') + ' (' + p.email + ')';
@@ -186,11 +200,19 @@ export default function Analytics({ flash = () => {} }) {
                   <td style={{ textAlign: 'right' }}>{mins(p.minutes)}</td>
                   <td style={{ textAlign: 'right' }}>{num(p.reads)}</td>
                   <td className="small">{p.notifications ? 'On' : 'Off'}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    {p.role !== 'admin' && (
-                      <button className="btn small ghost" style={{ color: 'var(--bad)' }} disabled={deleting !== null} onClick={() => removePerson(p)}
-                        aria-label={'Delete ' + (p.name || p.email)}>{deleting === p.id ? 'Deleting…' : 'Delete'}</button>
-                    )}
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {p.id !== meId && (p.role === 'admin' ? (
+                      <button className="btn small outline" disabled={deleting !== null} onClick={() => changeAdmin(p, false)}
+                        aria-label={'Remove admin access from ' + (p.name || p.email)}>Remove admin</button>
+                    ) : (
+                      <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                        <button className="btn small outline" disabled={deleting !== null} onClick={() => changeAdmin(p, true)}
+                          aria-label={'Make ' + (p.name || p.email) + ' an admin'}>Make admin</button>
+                        <button className="btn small ghost" style={{ color: 'var(--bad)' }} disabled={deleting !== null} onClick={() => removePerson(p)}
+                          aria-label={'Delete ' + (p.name || p.email)}>{deleting === p.id ? 'Working…' : 'Delete'}</button>
+                      </span>
+                    ))}
+                    {p.id === meId && <span className="small muted">You</span>}
                   </td>
                 </tr>
               ))}

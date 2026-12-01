@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { authHeader, useAuth } from '@/lib/useAuth';
+import { Wordmark } from '@/components/Icons';
 import BulkUpload from '@/components/BulkUpload';
 import Analytics from '@/components/Analytics';
 import JourneyAdmin from '@/components/JourneyAdmin';
@@ -156,7 +157,7 @@ export default function Dashboard() {
   return (
     <div className="dash">
       <nav className="dash-nav" aria-label="Dashboard">
-        <div className="brand" style={{ fontSize: 22, padding: '0 10px 18px' }}>Scrooolls</div>
+        <div style={{ padding: '4px 10px 20px' }}><Wordmark height={24} tone="yellow" /></div>
         {nav.map(([id, label, badge]) => (
           <button key={id} className={'nav' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>
             <span>{label}</span>{badge > 0 && <span className="badge">{badge}</span>}
@@ -250,7 +251,7 @@ export default function Dashboard() {
             onDone={() => { loadStories(); if (isAdmin) loadAdmin(); }} />
         )}
 
-        {tab === 'analytics' && isAdmin && <Analytics flash={flash} />}
+        {tab === 'analytics' && isAdmin && <Analytics flash={flash} meId={profile.id} />}
         {tab === 'journey' && isAdmin && <JourneyAdmin flash={flash} />}
         {tab === 'partners' && isAdmin && <PartnersAdmin flash={flash} />}
         {tab === 'page' && isPartner && (

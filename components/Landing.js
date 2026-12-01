@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import InstallSheet from './InstallSheet';
-import { Download, Logo } from './Icons';
+import { Download, Wordmark } from './Icons';
 
 const chips = [['Hope', '#FFD666'], ['Joy', '#FFAD7A'], ['Peace', '#9CC8EE'], ['Bible in a Year', '#A8D5B0'], ['Did You Know?', '#C9B8F0']];
 
@@ -11,8 +11,7 @@ export default function Landing() {
   return (
     <main className="screen">
       <div className="row">
-        <Logo />
-        <div className="brand" style={{ fontSize: 26 }}>Scrooolls</div>
+        <Wordmark height={30} />
       </div>
       <div className="grow stack" style={{ justifyContent: 'center', gap: 18 }}>
         <h1 style={{ fontSize: 46, lineHeight: 1.02 }}>Scripture,<br />one swipe<br />at a time.</h1>
