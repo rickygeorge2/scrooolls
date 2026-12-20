@@ -7,6 +7,7 @@ import { daysAgoOf } from '@/lib/dates';
 import { contrast } from '@/lib/partners';
 import { enablePush, isIOS, isStandalone, pushStatus } from '@/lib/pushClient';
 import InstallSheet from './InstallSheet';
+import DiscoverView from './DiscoverView';
 import VerseSheet from './VerseSheet';
 import { PartnerLogo } from './PartnerHeader';
 import { loadPartners, myFollows, setFollow } from '@/lib/partners';
@@ -33,6 +34,23 @@ export default function Feed({ profile }) {
   const feed = useRef({ cursor: null, archiveDone: false, busy: false, n: 0 });
   const start = useRef(null);
   const lastWheel = useRef(0);
+  const [panel, setPanel] = useState(false);       // Discover panel open?
+  const [panelMounted, setPanelMounted] = useState(false);
+  const [drag, setDrag] = useState(null);           // finger position while dragging sideways (px)
+
+  // Discover slides in from the right. The phone's back button closes it too.
+  const openPanel = useCallback(() => {
+    setPanelMounted(true); setPanel(true);
+    if (!window.history.state?.discover) window.history.pushState({ ...(window.history.state || {}), discover: true }, '');
+  }, []);
+  const closePanel = useCallback(() => {
+    if (window.history.state?.discover) window.history.back(); else setPanel(false);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setPanel(!!window.history.state?.discover);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   useActivity(profile.id);
 
   // Partner pages and who this reader follows
@@ -146,15 +164,37 @@ export default function Feed({ profile }) {
   }, [queue, markRead]);
   const prev = useCallback(() => setIdx((i) => Math.max(i - 1, 0)), []);
 
-  function onPointerDown(e) { start.current = { x: e.clientX, y: e.clientY }; }
+  // One gesture handler for both panes: vertical swipes move between stories,
+  // sideways drags follow the finger and open (swipe left) or close (swipe right) Discover.
+  function onPointerDown(e) {
+    start.current = { x: e.clientX, y: e.clientY, axis: null, pane: e.currentTarget.dataset.pane };
+  }
+  function onPointerMove(e) {
+    const s = start.current;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (!s.axis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (s.axis !== 'x') return;
+    if (s.pane === 'feed') setDrag(Math.min(0, dx));
+    else setDrag(Math.max(0, dx));
+  }
   function onPointerUp(e) {
-    if (!start.current) return;
-    const dx = e.clientX - start.current.x, dy = e.clientY - start.current.y;
+    const s = start.current;
     start.current = null;
-    if (Math.abs(dx) > Math.abs(dy)) { if (dx < -60) router.push('/discover'); }
-    else if (dy < -40) next();
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    const width = e.currentTarget.offsetWidth || 375;
+    if (s.axis === 'x') {
+      setDrag(null);
+      if (s.pane === 'feed' && dx < -Math.min(90, width * 0.25)) openPanel();
+      if (s.pane === 'discover' && dx > Math.min(90, width * 0.25)) closePanel();
+      return;
+    }
+    if (s.pane !== 'feed') return;
+    if (dy < -40) next();
     else if (dy > 40) prev();
   }
+  function onPointerCancel() { start.current = null; setDrag(null); }
   function onWheel(e) {
     const now = Date.now();
     if (now - lastWheel.current < 650 || Math.abs(e.deltaY) < 12) return;
@@ -174,11 +214,16 @@ export default function Feed({ profile }) {
 
   return (
     <div className="feed">
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: '#fff',
+        transform: `translateX(calc(${panel ? '-100%' : '0%'} + ${drag || 0}px))`, transition: drag !== null ? 'none' : 'transform 340ms cubic-bezier(.2,.8,.2,1)' }}>
       <header className="feed-head">
         <Wordmark height={22} />
         <div className="row" style={{ gap: 6 }}>
           <span className="small muted" style={{ fontWeight: 600 }}>{counter}</span>
-          <Link href="/discover" className="btn outline small" style={{ height: 36, borderRadius: 999 }}>Discover</Link>
+          {mode.kind === 'genre' && (
+            <button className="btn small outline" style={{ height: 36 }} onClick={() => { window.history.replaceState(window.history.state, '', '/'); setMode({ kind: 'all' }); }} aria-label="Show all stories">All</button>
+          )}
+          <button className="btn outline small" style={{ height: 36 }} onClick={openPanel}>Discover</button>
         </div>
       </header>
 
@@ -189,7 +234,7 @@ export default function Feed({ profile }) {
         </div>
       )}
 
-      <div className="feed-body" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onWheel={onWheel}>
+      <div className="feed-body" data-pane="feed" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onWheel={onWheel}>
         {loading ? (
           <div className="screen" style={{ justifyContent: 'center', alignItems: 'center' }}><p className="muted">Loading stories…</p></div>
         ) : (
@@ -239,7 +284,7 @@ export default function Feed({ profile }) {
                       );
                     })() : (
                       <div className="small" style={{ color: 'var(--soft)', fontSize: 12 }}>
-                        {theme ? theme.name + ' · ' : ''}by {s.author_name || 'Scrooolls'} · swipe left for Discover
+                        {theme ? theme.name + ' · ' : ''}by {s.by_team ? 'Scrooolls' : (s.author_name || 'Scrooolls')}
                       </div>
                     )}
                   </div>
@@ -263,6 +308,17 @@ export default function Feed({ profile }) {
           </>
         )}
       </div>
+      </div>
+      {panelMounted && (
+        <div data-pane="discover" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
+          aria-hidden={!panel}
+          style={{ position: 'absolute', inset: 0, overflowY: 'auto', background: 'var(--ground)', touchAction: 'pan-y', overscrollBehavior: 'contain',
+            transform: `translateX(calc(${panel ? '0%' : '100%'} + ${drag || 0}px))`, transition: drag !== null ? 'none' : 'transform 340ms cubic-bezier(.2,.8,.2,1)',
+            boxShadow: '-8px 0 24px rgba(21,23,28,0.08)' }}>
+          <DiscoverView embedded onBack={closePanel}
+            onGenre={(g) => { closePanel(); setMode({ kind: 'genre', id: g.id, name: g.name }); }} />
+        </div>
+      )}
       {sheet && <InstallSheet onClose={() => setSheet(false)} />}
       {verseStory && <VerseSheet story={verseStory} onClose={() => setVerseStory(null)} onOpenLink={() => openedLink(verseStory)} />}
     </div>
