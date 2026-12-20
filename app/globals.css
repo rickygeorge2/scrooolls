@@ -1,7 +1,7 @@
 :root {
   --r-pill: 999px; --r-card: 22px; --r-tile: 16px; --shadow: 0 1px 2px rgba(21,23,28,0.05), 0 6px 20px rgba(21,23,28,0.05);
   --ink: #15171C; --muted: #4D5261; --soft: #5B6070; --line: #E4E2DC; --ground: #FAF8F3; --card: #FFFFFF;
-  --accent: #FFC93C; --ok-bg: #DDF1E3; --ok: #1F6A42; --warn-bg: #FFF1C7; --warn: #7A5600; --info-bg: #E3ECFA; --info: #24508F; --bad: #B3261E;
+  --accent: #FFCA05; --ok-bg: #DDF1E3; --ok: #1F6A42; --warn-bg: #FFF1C7; --warn: #7A5600; --info-bg: #E3ECFA; --info: #24508F; --bad: #B3261E;
   --font-body: 'Inter'; --display: 'Space Grotesk', system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -59,7 +59,7 @@ p { margin: 0; }
 .story-text { padding: 30px 22px 112px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
 .story-text h2 { font-family: var(--font-body), system-ui, sans-serif; font-size: 22px; line-height: 1.25; letter-spacing: -0.01em; }
 .story-text p { font-size: 16px; line-height: 1.55; color: #3A3E4A; }
-.read-more { position: absolute; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 60px; padding: 0 20px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--ink) 55%, #3A3E4A); color: #fff; text-decoration: none; display: flex; align-items: center; gap: 12px; box-shadow: 0 6px 18px rgba(21,23,28,0.18); }
+.read-more { position: absolute; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); height: 60px; padding: 0 20px; border-radius: var(--r-pill); background: var(--accent); color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 12px; box-shadow: 0 6px 18px rgba(21,23,28,0.14); }
 .read-more .label { flex: 1; text-align: center; font-size: 16px; font-weight: 600; }
 .nav-arrows { position: absolute; right: 12px; top: 24%; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 .nav-arrows button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }

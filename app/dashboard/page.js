@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
@@ -9,7 +9,7 @@ import BulkUpload from '@/components/BulkUpload';
 import Analytics from '@/components/Analytics';
 import JourneyAdmin from '@/components/JourneyAdmin';
 import PartnerEditor, { PartnersAdmin } from '@/components/PartnerEditor';
-import { slugify } from '@/lib/partners';
+import { contrast, slugify } from '@/lib/partners';
 import { lookupVerse } from '@/lib/bible';
 
 const STATUS = {
@@ -543,6 +543,15 @@ function Push({ log, reload, flash }) {
 function Taxonomy({ themes, genres, interest, readers, reload, flash }) {
   const [t, setT] = useState({ name: '', color: '#FFD666' });
   const [g, setG] = useState({ name: '', description: '' });
+  const recolorTimer = useRef({});
+  function recolor(x, color) {
+    x.color = color; // show it straight away
+    clearTimeout(recolorTimer.current[x.id]);
+    recolorTimer.current[x.id] = setTimeout(async () => {
+      const { error } = await supabase.from('genres').update({ color: color.toUpperCase() }).eq('id', x.id);
+      if (error) flash(error.message); else reload();
+    }, 400);
+  }
   async function add(table, row, reset) {
     if (!row.name.trim()) return;
     const list = table === 'themes' ? themes : genres;
@@ -587,7 +596,12 @@ function Taxonomy({ themes, genres, interest, readers, reload, flash }) {
           <h2 style={{ fontSize: 18 }}>Genres</h2>
           {genres.map((x) => (
             <div key={x.id} className="row between" style={{ gap: 12 }}>
-              <span><div style={{ fontWeight: 600 }}>{x.name}</div>{x.description && <div className="small muted">{x.description}</div>}</span>
+              <span className="row" style={{ gap: 10, minWidth: 0 }}>
+                <input type="color" aria-label={'Colour for ' + x.name} value={x.color || '#15171C'} onChange={(e) => recolor(x, e.target.value)}
+                  style={{ width: 34, height: 34, padding: 0, border: 0, background: 'none', flexShrink: 0 }} />
+                <span><span className="pill" style={{ background: x.color || '#15171C', color: contrast(x.color || '#15171C', '#FFFFFF') >= 4.5 ? '#fff' : '#15171C' }}>{x.name}</span>
+                  {x.description && <div className="small muted" style={{ marginTop: 4 }}>{x.description}</div>}</span>
+              </span>
               <button className="btn small ghost" onClick={() => del('genres', x)} aria-label={'Remove ' + x.name}>Remove</button>
             </div>
           ))}

@@ -3,113 +3,97 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
-import { dayName, dayStart, daysAgoOf } from '@/lib/dates';
+import { daysAgoOf } from '@/lib/dates';
+import { contrast } from '@/lib/partners';
 import { enablePush, isIOS, isStandalone, pushStatus } from '@/lib/pushClient';
 import InstallSheet from './InstallSheet';
 import VerseSheet from './VerseSheet';
 import { PartnerLogo } from './PartnerHeader';
 import { loadPartners, myFollows, setFollow } from '@/lib/partners';
 import { useActivity } from '@/lib/useActivity';
-import { Bell, Check, Down, Up, Wordmark } from './Icons';
+import { Bell, Down, Up, Wordmark } from './Icons';
+
+// Dark or white text, whichever reads better on a genre colour
+const tagInk = (c) => (c && contrast(c, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#15171C');
 
 export default function Feed({ profile }) {
   const router = useRouter();
   const [themes, setThemes] = useState({});
   const [genres, setGenres] = useState({});
-  const [mode, setMode] = useState({ kind: 'day', day: 0 }); // or { kind: 'genre', id, name }
+  const [mode, setMode] = useState({ kind: 'all' }); // or { kind: 'genre', id, name }
   const [queue, setQueue] = useState([]);
   const [idx, setIdx] = useState(0);
-  const [olderDay, setOlderDay] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [banner, setBanner] = useState(null); // 'enable' | 'install'
-  const [sheet, setSheet] = useState(false);
-  const [verseStory, setVerseStory] = useState(null);
-  const [partners, setPartners] = useState({});
-  const [follows, setFollows] = useState(new Set());
-  const read = useRef(new Set());
-  const start = useRef(null);
-  const lastWheel = useRef(0);
-  useActivity(profile.id);
-
-  // Lookups for theme colours and genre names
-  useEffect(() => {
-    loadPartners().then(setPartners);
-    myFollows(profile.id).then(setFollows);
-  }, [profile.id]);
-
-  async function toggleFollow(partnerId) {
-    const on = !follows.has(partnerId);
-    const nextSet = new Set(follows); if (on) nextSet.add(partnerId); else nextSet.delete(partnerId);
-    setFollows(nextSet);
-    await setFollow(profile.id, partnerId, on);
-  }
-
-  useEffect(() => {
-    Promise.all([supabase.from('themes').select('*'), supabase.from('genres').select('*')]).then(([t, g]) => {
-      setThemes(Object.fromEntries((t.data || []).map((x) => [x.id, x])));
-      setGenres(Object.fromEntries((g.data || []).map((x) => [x.id, x])));
-    });
-    const status = pushStatus();
-    if (status === 'default') setBanner('enable');
-    else if (status === 'unsupported' && isIOS() && !isStandalone()) setBanner('install');
-  }, []);
-
-  // Read ?genre= and ?story= from the address
+  // Read ?genre= from the address (opened from Discover → Genres)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get('genre')) setMode({ kind: 'genre', id: Number(q.get('genre')), name: q.get('name') || 'Genre' });
   }, []);
 
-  const loadDay = useCallback(async (day) => {
-    setLoading(true);
-    const from = dayStart(day), to = dayStart(day - 1);
-    const { data: stories } = await supabase.from('stories').select('*').eq('status', 'published')
-      .gte('published_at', from.toISOString()).lt('published_at', to.toISOString()).order('published_at', { ascending: true });
-    const list = stories || [];
-    if (list.length) {
-      const { data: reads } = await supabase.from('reads').select('story_id').eq('user_id', profile.id).in('story_id', list.map((s) => s.id));
-      (reads || []).forEach((r) => read.current.add(r.story_id));
-    }
-    // Every story from that day stays in the feed, oldest at the bottom and newest at the top:
-    // swipe up for newer stories, swipe down for older ones. You start at the oldest one you
-    // haven't read yet, so swiping up always brings something new.
-    let q = list;
-    // Today: start at the first story you haven't read (or the "caught up" card if you've read them all).
-    // Earlier days: always start from that day's first story.
-    let startAt = day === 0 ? q.findIndex((s) => !read.current.has(s.id)) : 0;
-    if (startAt === -1) startAt = q.length;
-    // Opened from a notification? Start on that story.
-    const wanted = new URLSearchParams(window.location.search).get('story');
-    if (wanted && day === 0) {
-      const found = q.findIndex((x) => x.id === wanted);
-      if (found >= 0) startAt = found;
-      else {
-        const { data: s } = await supabase.from('stories').select('*').eq('id', wanted).maybeSingle();
-        if (s) { q = [...q, s]; startAt = q.length - 1; }
-      }
-      window.history.replaceState(null, '', '/');
-    }
-    const { data: older } = await supabase.from('stories').select('published_at').eq('status', 'published')
-      .lt('published_at', from.toISOString()).order('published_at', { ascending: false }).limit(1);
-    setOlderDay(older && older[0] ? daysAgoOf(older[0].published_at) : null);
-    setQueue(q);
-    setIdx(startAt);
-    setLoading(false);
+  const PAGE = 20;
+  // Each entry gets its own key, because the shuffle can bring a story back more than once.
+  const tag = (list) => list.map((s) => ({ ...s, _key: s.id + '-' + feed.current.n++ }));
+
+  const rememberReads = useCallback(async (list) => {
+    if (!list.length) return;
+    const { data } = await supabase.from('reads').select('story_id').eq('user_id', profile.id).in('story_id', list.map((s) => s.id));
+    (data || []).forEach((r) => read.current.add(r.story_id));
   }, [profile.id]);
 
-  const loadGenre = useCallback(async (id) => {
-    setLoading(true);
-    const { data } = await supabase.from('stories').select('*').eq('status', 'published').eq('genre_id', id)
-      .order('published_at', { ascending: false }).limit(50);
-    const list = (data || []).reverse(); // oldest → newest, so swiping down goes back in time
-    setQueue(list);
-    setIdx(Math.max(list.length - 1, 0)); // start on the newest
-    setLoading(false);
-  }, []);
+  // Newest stories first; once the oldest is reached, keep going with shuffled stories forever.
+  const fetchMore = useCallback(async (current) => {
+    const f = feed.current;
+    if (f.busy) return [];
+    f.busy = true;
+    try {
+      const genre = mode.kind === 'genre' ? mode.id : null;
+      if (!f.archiveDone) {
+        let q = supabase.from('stories').select('*').eq('status', 'published').order('published_at', { ascending: false }).limit(PAGE);
+        if (genre) q = q.eq('genre_id', genre);
+        if (f.cursor) q = q.lt('published_at', f.cursor);
+        const { data } = await q;
+        const list = data || [];
+        if (list.length) f.cursor = list[list.length - 1].published_at;
+        if (list.length < PAGE) f.archiveDone = true;
+        if (list.length) { await rememberReads(list); return tag(list); }
+      }
+      // Shuffle: random stories, avoiding the ones just shown
+      const recent = current.slice(-PAGE).map((s) => s.id);
+      const { data } = await supabase.rpc('random_stories', { p_limit: PAGE, p_genre: genre, p_exclude: recent });
+      return tag(data || []).map((s) => ({ ...s, _shuffle: true }));
+    } finally {
+      f.busy = false;
+    }
+  }, [mode, rememberReads]);
 
+  // Start: the latest story (or the one a notification points to), then everything after it
   useEffect(() => {
-    if (mode.kind === 'day') loadDay(mode.day); else loadGenre(mode.id);
-  }, [mode, loadDay, loadGenre]);
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      feed.current = { cursor: null, archiveDone: false, busy: false, n: 0 };
+      let first = await fetchMore([]);
+      const wanted = new URLSearchParams(window.location.search).get('story');
+      if (wanted) {
+        const found = first.find((x) => x.id === wanted);
+        if (found) first = [found, ...first.filter((x) => x !== found)];
+        else {
+          const { data: s } = await supabase.from('stories').select('*').eq('id', wanted).maybeSingle();
+          if (s) first = [...tag([s]), ...first];
+        }
+        window.history.replaceState(null, '', mode.kind === 'genre' ? window.location.pathname + window.location.search.replace(/[?&]story=[^&]*/, '') : '/');
+      }
+      if (cancelled) return;
+      setQueue(first); setIdx(0); setLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [fetchMore, mode]);
+
+  // Top up the feed before the reader gets near the end
+  useEffect(() => {
+    if (loading || idx < queue.length - 4) return;
+    fetchMore(queue).then((more) => { if (more.length) setQueue((q) => [...q, ...more]); });
+  }, [idx, queue, loading, fetchMore]);
 
   const markRead = useCallback((story) => {
     if (!story || read.current.has(story.id)) return;
@@ -123,7 +107,7 @@ export default function Feed({ profile }) {
   }, [profile.id, markRead]);
 
   const next = useCallback(() => {
-    setIdx((i) => { markRead(queue[i]); return Math.min(i + 1, queue.length); });
+    setIdx((i) => { markRead(queue[i]); return Math.min(i + 1, Math.max(queue.length - 1, 0)); });
   }, [queue, markRead]);
   const prev = useCallback(() => setIdx((i) => Math.max(i - 1, 0)), []);
 
@@ -151,9 +135,7 @@ export default function Feed({ profile }) {
     } catch { setBanner(null); }
   }
 
-  const label = mode.kind === 'genre' ? mode.name : dayName(mode.day);
-  const atEnd = idx >= queue.length;
-  const counter = loading ? '' : atEnd ? label + ' · all read' : label + ' · ' + (idx + 1) + ' / ' + queue.length;
+  const counter = loading ? '' : (mode.kind === 'genre' ? mode.name + ' · ' : '') + (queue[idx]?._shuffle ? 'Shuffle' : 'Latest');
 
   return (
     <div className="feed">
@@ -177,12 +159,16 @@ export default function Feed({ profile }) {
           <div className="screen" style={{ justifyContent: 'center', alignItems: 'center' }}><p className="muted">Loading stories…</p></div>
         ) : (
           <>
+            {queue.length === 0 && (
+              <div className="screen" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}><p className="muted">No stories yet. Check back soon.</p></div>
+            )}
             {queue.map((s, i) => {
+              if (Math.abs(i - idx) > 2) return null; // only keep nearby stories on screen
               const theme = themes[s.theme_id];
               const genre = genres[s.genre_id];
               const isToday = daysAgoOf(s.published_at) === 0;
               return (
-                <article key={s.id} className="story" style={{ transform: `translateY(${(i - idx) * 100}%)` }} aria-hidden={i !== idx}>
+                <article key={s._key} className="story" style={{ transform: `translateY(${(i - idx) * 100}%)` }} aria-hidden={i !== idx}>
                   <div className="story-img" style={{ background: theme?.color || '#FFD666' }}>
                     {s.image_url ? <img src={s.image_url} alt="" draggable="false" /> : (
                       <>
@@ -191,8 +177,8 @@ export default function Feed({ profile }) {
                       </>
                     )}
                     {read.current.has(s.id) ? <span className="story-day" style={{ background: '#fff', color: 'var(--ink)' }}>Read ✓</span>
-                      : isToday && mode.kind === 'day' && <span className="story-day">New today</span>}
-                    {genre && <span className="story-tag">{genre.name}</span>}
+                      : isToday && <span className="story-day">New today</span>}
+                    {genre && <span className="story-tag" style={{ background: genre.color || 'var(--ink)', color: tagInk(genre.color) }}>{genre.name}</span>}
                   </div>
                   <div className="story-text">
                     <h2>{s.title}</h2>
@@ -235,25 +221,9 @@ export default function Feed({ profile }) {
                 </article>
               );
             })}
-            <section className="story" style={{ transform: `translateY(${(queue.length - idx) * 100}%)`, background: 'var(--ground)', justifyContent: 'center', padding: '40px 28px', gap: 16 }} aria-hidden={!atEnd}>
-              <div style={{ width: 64, height: 64, borderRadius: 999, background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check /></div>
-              <h2 className="title">{mode.kind === 'genre' ? 'That’s everything in ' + mode.name : mode.day === 0 ? (queue.length ? 'You’re all caught up for today' : 'No new stories yet today') : 'You’re all caught up'}</h2>
-              <p className="lead">
-                {mode.kind === 'genre' ? 'Head back to your daily feed for today’s stories.'
-                  : mode.day === 0 ? 'You’ve read everything posted today. Swipe down to read any of them again. We’ll notify you the moment a new story goes up.'
-                  : 'That’s everything from ' + dayName(mode.day).toLowerCase() + '.'}
-              </p>
-              {mode.kind === 'day' && olderDay !== null && (
-                <button className="btn" onClick={() => setMode({ kind: 'day', day: olderDay })}>Read {dayName(olderDay).toLowerCase()}’s stories</button>
-              )}
-              {(mode.kind === 'genre' || mode.day !== 0) && (
-                <button className="btn outline" onClick={() => { window.history.replaceState(null, '', '/'); setMode({ kind: 'day', day: 0 }); }}>Back to today</button>
-              )}
-              <Link className="btn ghost" href="/discover">Browse contributors and themes</Link>
-            </section>
             <div className="nav-arrows">
-              <button onClick={prev} aria-label="Older story"><Up /></button>
-              <button onClick={next} aria-label="Newer story"><Down /></button>
+              <button onClick={prev} aria-label="Previous story"><Up /></button>
+              <button onClick={next} aria-label="Next story"><Down /></button>
             </div>
           </>
         )}
