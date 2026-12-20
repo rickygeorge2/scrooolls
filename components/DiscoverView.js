@@ -6,7 +6,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/useAuth';
 import { enablePush, pushStatus } from '@/lib/pushClient';
 import InstallSheet from './InstallSheet';
-import { Back, Chevron } from './Icons';
+import { Back, BookmarkIcon, Chevron, SearchIcon } from './Icons';
+import { savedStories, setBookmark } from '@/lib/bookmarks';
 import { useActivity } from '@/lib/useActivity';
 import { loadPartners } from '@/lib/partners';
 import { PartnerLogo } from './PartnerHeader';
@@ -16,7 +17,7 @@ const hourLabel = (h) => (h > 12 ? h - 12 : h) + ':00 ' + (h >= 12 ? 'PM' : 'AM'
 
 // Discover: contributors, themes, genres and account settings.
 // Shown as its own page, and as the panel you swipe to from the feed (embedded).
-export default function DiscoverView({ onBack, onGenre, embedded = false }) {
+export default function DiscoverView({ onBack, onGenre, onOpenStory, embedded = false }) {
   const router = useRouter();
   const { loading, session, profile, refresh } = useAuth();
   const [tab, setTab] = useState('contributors');
@@ -28,10 +29,30 @@ export default function DiscoverView({ onBack, onGenre, embedded = false }) {
   const [push, setPush] = useState('default');
   const [sheet, setSheet] = useState(false);
   const [partners, setPartners] = useState({});
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const searchTimer = useRef(null);
+
+  // Search as you type (after a short pause)
+  useEffect(() => {
+    clearTimeout(searchTimer.current);
+    if (q.trim().length < 2) { setResults(null); return; }
+    searchTimer.current = setTimeout(async () => {
+      const { data } = await supabase.rpc('search_stories', { p_q: q.trim(), p_limit: 30 });
+      setResults(data || []);
+    }, 300);
+  }, [q]);
+
+  const openStory = (s) => (onOpenStory ? onOpenStory(s) : router.push('/?story=' + s.id));
   const start = useRef(null);
   useActivity(embedded ? null : profile?.id); // the feed already counts time when Discover is inside it
 
   useEffect(() => { if (!loading && !session) router.replace('/'); }, [loading, session, router]);
+
+  useEffect(() => {
+    if (profile && tab === 'saved') savedStories(profile.id).then(setSaved);
+  }, [profile, tab]);
 
   useEffect(() => {
     if (!profile) return;
@@ -95,11 +116,41 @@ export default function DiscoverView({ onBack, onGenre, embedded = false }) {
         <button onClick={back} className="btn ghost" style={{ padding: '0 6px', color: 'var(--ink)', fontWeight: 600 }}><Back /> Feed</button>
         <h1 style={{ fontSize: 22 }}>Discover</h1>
       </div>
+      <label className="row" style={{ gap: 10, height: 50, padding: '0 18px', borderRadius: 999, background: '#fff', border: '1.5px solid #D6D3CA' }}>
+        <SearchIcon />
+        <span className="sr-only">Search stories</span>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stories, verses, people"
+          style={{ border: 0, outline: 'none', background: 'transparent', flex: 1, fontSize: 16, height: 46, padding: 0 }} />
+      </label>
+
+      {results !== null ? (
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="small muted">{results.length ? `${results.length} result${results.length === 1 ? '' : 's'} for “${q.trim()}”` : `Nothing found for “${q.trim()}”`}</div>
+          {results.map((s) => <StoryRow key={s.id} s={s} onOpen={() => openStory(s)} />)}
+        </div>
+      ) : (<>
       <div className="seg">
-        {[['contributors', 'Contributors'], ['themes', 'Themes'], ['genres', 'Genres'], ['me', 'Me']].map(([id, l]) => (
-          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{l}</button>
+        {[['contributors', 'People'], ['themes', 'Themes'], ['genres', 'Genres'], ['saved', 'Saved'], ['me', 'Me']].map(([id, l]) => (
+          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} style={{ fontSize: 13, padding: 0 }}>{l}</button>
         ))}
       </div>
+
+      {tab === 'saved' && (
+        <div className="stack" style={{ gap: 10 }}>
+          {saved === null && <p className="muted">Loading…</p>}
+          {saved && saved.length === 0 && (
+            <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+              <BookmarkIcon size={28} />
+              <p style={{ marginTop: 8, fontWeight: 700 }}>Nothing saved yet</p>
+              <p className="small muted" style={{ marginTop: 4 }}>Tap the bookmark on a story, or double-tap the story, to save it here.</p>
+            </div>
+          )}
+          {saved && saved.map((s) => (
+            <StoryRow key={s.id} s={s} onOpen={() => openStory(s)}
+              onRemove={async () => { setSaved(saved.filter((x) => x.id !== s.id)); await setBookmark(profile.id, s.id, false); }} />
+          ))}
+        </div>
+      )}
 
       {tab === 'contributors' && (
         <div className="stack" style={{ gap: 10 }}>
@@ -189,7 +240,25 @@ export default function DiscoverView({ onBack, onGenre, embedded = false }) {
           <button className="btn ghost" onClick={logout}>Log out</button>
         </div>
       )}
+      </>)}
       {sheet && <InstallSheet onClose={() => setSheet(false)} />}
     </main>
+  );
+}
+
+// A compact story row for search results and saved stories
+function StoryRow({ s, onOpen, onRemove }) {
+  return (
+    <div className="card row" style={{ gap: 12, alignItems: 'flex-start', padding: 12 }}>
+      <button onClick={onOpen} className="row grow" style={{ gap: 12, alignItems: 'flex-start', border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer', minWidth: 0 }}>
+        {s.image_url ? <img src={s.image_url} alt="" style={{ width: 64, height: 64, borderRadius: 14, objectFit: 'cover', flexShrink: 0 }} />
+          : <div style={{ width: 64, height: 64, borderRadius: 14, background: '#FFD666', flexShrink: 0 }} />}
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontWeight: 700, fontSize: 15 }}>{s.title}</span>
+          <span className="small muted" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginTop: 2 }}>{s.verse_ref ? s.verse_ref + ' · ' : ''}{s.summary}</span>
+        </span>
+      </button>
+      {onRemove && <button className="icon-btn" onClick={onRemove} aria-label={'Remove ' + s.title + ' from saved'}><BookmarkIcon filled /></button>}
+    </div>
   );
 }

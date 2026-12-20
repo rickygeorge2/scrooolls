@@ -17,3 +17,12 @@ export const Logo = ({ size = 40 }) => (
 export const Wordmark = ({ height = 24, tone = 'dark' }) => (
   <img src={tone === 'yellow' ? '/brand/wordmark-yellow.svg' : '/brand/wordmark-black.svg'} alt="Scrooolls" style={{ height, width: 'auto', display: 'block' }} />
 );
+export const BookmarkIcon = ({ filled = false, c = '#15171C', size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" stroke={c} fill={filled ? c : 'none'} {...base}><path d="M6 3h12v18l-6-4-6 4z" /></svg>
+);
+export const ShareIcon = ({ c = '#15171C', size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" stroke={c} {...base}><path d="M12 15V3M7 8l5-5 5 5" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></svg>
+);
+export const SearchIcon = ({ c = '#5B6070', size = 18 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" stroke={c} {...base}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+);

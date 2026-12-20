@@ -12,7 +12,10 @@ import VerseSheet from './VerseSheet';
 import { PartnerLogo } from './PartnerHeader';
 import { loadPartners, myFollows, setFollow } from '@/lib/partners';
 import { useActivity } from '@/lib/useActivity';
-import { Bell, Down, Up, Wordmark } from './Icons';
+import { Bell, BookmarkIcon, Down, ShareIcon, Up, Wordmark } from './Icons';
+import { myBookmarks, setBookmark } from '@/lib/bookmarks';
+import { shareStory } from '@/lib/shareCard';
+import { tap } from '@/lib/haptics';
 
 // Dark or white text, whichever reads better on a genre colour
 const tagInk = (c) => (c && contrast(c, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#15171C');
@@ -37,6 +40,44 @@ export default function Feed({ profile }) {
   const [panel, setPanel] = useState(false);       // Discover panel open?
   const [panelMounted, setPanelMounted] = useState(false);
   const [drag, setDrag] = useState(null);           // finger position while dragging sideways (px)
+  const [dragY, setDragY] = useState(null);         // finger position while dragging up/down (px)
+  const [saved, setSaved] = useState(new Set());
+  const [pop, setPop] = useState(null);             // brief "Saved" pop after a double-tap
+  const [toast, setToast] = useState('');
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const upd = () => setOffline(!navigator.onLine);
+    upd(); window.addEventListener('online', upd); window.addEventListener('offline', upd);
+    return () => { window.removeEventListener('online', upd); window.removeEventListener('offline', upd); };
+  }, []);
+  const lastTap = useRef(0);
+  useEffect(() => { myBookmarks(profile.id).then(setSaved); }, [profile.id]);
+
+  const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2200); };
+  async function toggleSave(story, forceOn = false) {
+    const on = forceOn ? true : !saved.has(story.id);
+    if (on === saved.has(story.id)) return;
+    const n = new Set(saved); if (on) n.add(story.id); else n.delete(story.id);
+    setSaved(n); tap(on ? 12 : 6);
+    await setBookmark(profile.id, story.id, on);
+  }
+  async function share(story) {
+    tap();
+    flash('Preparing image…');
+    const r = await shareStory(story, { themeColor: themes[story.theme_id]?.color, genre: genres[story.genre_id] });
+    setToast('');
+    if (r === 'downloaded') flash('Image saved and link copied');
+  }
+  // Open a particular story (from search or saved) right after the current one
+  const showStory = useCallback((story) => {
+    setQueue((q) => [...q.slice(0, idx + 1), { ...story, _key: story.id + '-open-' + Date.now() }, ...q.slice(idx + 1)]);
+    setIdx((i) => i + 1);
+  }, [idx]);
+
+  // Load the next few pictures early so cards never appear blank
+  useEffect(() => {
+    queue.slice(idx + 1, idx + 4).forEach((s) => { if (s.image_url) { const im = new Image(); im.src = s.image_url; } });
+  }, [idx, queue]);
 
   // Discover slides in from the right. The phone's back button closes it too.
   const openPanel = useCallback(() => {
@@ -62,7 +103,7 @@ export default function Feed({ profile }) {
   async function toggleFollow(partnerId) {
     const on = !follows.has(partnerId);
     const nextSet = new Set(follows); if (on) nextSet.add(partnerId); else nextSet.delete(partnerId);
-    setFollows(nextSet);
+    setFollows(nextSet); tap(10);
     await setFollow(profile.id, partnerId, on);
   }
 
@@ -112,7 +153,8 @@ export default function Feed({ profile }) {
       }
       // Shuffle: random stories, avoiding the ones just shown
       const recent = current.slice(-PAGE).map((s) => s.id);
-      const { data } = await supabase.rpc('random_stories', { p_limit: PAGE, p_genre: genre, p_exclude: recent });
+      let { data, error } = await supabase.rpc('random_stories_for_me', { p_limit: PAGE, p_genre: genre, p_exclude: recent });
+      if (error) ({ data } = await supabase.rpc('random_stories', { p_limit: PAGE, p_genre: genre, p_exclude: recent }));
       return tag(data || []).map((s) => ({ ...s, _shuffle: true }));
     } finally {
       f.busy = false;
@@ -160,9 +202,9 @@ export default function Feed({ profile }) {
   }, [profile.id, markRead]);
 
   const next = useCallback(() => {
-    setIdx((i) => { markRead(queue[i]); return Math.min(i + 1, Math.max(queue.length - 1, 0)); });
+    setIdx((i) => { markRead(queue[i]); const n = Math.min(i + 1, Math.max(queue.length - 1, 0)); if (n !== i) tap(6); return n; });
   }, [queue, markRead]);
-  const prev = useCallback(() => setIdx((i) => Math.max(i - 1, 0)), []);
+  const prev = useCallback(() => setIdx((i) => { if (i > 0) tap(6); return Math.max(i - 1, 0); }), []);
 
   // One gesture handler for both panes: vertical swipes move between stories,
   // sideways drags follow the finger and open (swipe left) or close (swipe right) Discover.
@@ -174,6 +216,11 @@ export default function Feed({ profile }) {
     if (!s) return;
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (!s.axis && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) s.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (s.axis === 'y' && s.pane === 'feed') {
+      // the card follows your finger; resist at the very first story
+      setDragY(idx === 0 && dy > 0 ? dy * 0.3 : dy);
+      return;
+    }
     if (s.axis !== 'x') return;
     if (s.pane === 'feed') setDrag(Math.min(0, dx));
     else setDrag(Math.max(0, dx));
@@ -191,10 +238,23 @@ export default function Feed({ profile }) {
       return;
     }
     if (s.pane !== 'feed') return;
-    if (dy < -40) next();
-    else if (dy > 40) prev();
+    setDragY(null);
+    if (s.axis === 'y') {
+      if (dy < -60) next();
+      else if (dy > 60) prev();
+      return;
+    }
+    // A tap: two quick taps save the story
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !e.target.closest('a,button')) {
+      const now = Date.now();
+      if (now - lastTap.current < 320 && queue[idx]) {
+        toggleSave(queue[idx], true);
+        setPop(Date.now()); setTimeout(() => setPop(null), 700);
+        lastTap.current = 0;
+      } else lastTap.current = now;
+    }
   }
-  function onPointerCancel() { start.current = null; setDrag(null); }
+  function onPointerCancel() { start.current = null; setDrag(null); setDragY(null); }
   function onWheel(e) {
     const now = Date.now();
     if (now - lastWheel.current < 650 || Math.abs(e.deltaY) < 12) return;
@@ -227,6 +287,9 @@ export default function Feed({ profile }) {
         </div>
       </header>
 
+      {offline && (
+        <div className="small" style={{ padding: '8px 14px', background: '#ECE9E1', textAlign: 'center', fontWeight: 600 }}>You’re offline. Showing stories saved on this phone.</div>
+      )}
       {banner && (
         <div className="row between" style={{ padding: '10px 14px', background: '#FFF6DA', fontSize: 14, gap: 12 }}>
           <span className="row" style={{ gap: 8 }}><Bell c="#15171C" />{banner === 'enable' ? 'Get notified about new stories' : 'Add Scrooolls to your home screen to get notifications'}</span>
@@ -236,7 +299,16 @@ export default function Feed({ profile }) {
 
       <div className="feed-body" data-pane="feed" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onWheel={onWheel}>
         {loading ? (
-          <div className="screen" style={{ justifyContent: 'center', alignItems: 'center' }}><p className="muted">Loading stories…</p></div>
+          <div className="story" aria-label="Loading stories" role="status">
+            <div className="story-img skeleton" />
+            <div className="story-text">
+              <div className="skeleton" style={{ height: 26, width: '85%', borderRadius: 8 }} />
+              <div className="skeleton" style={{ height: 26, width: '60%', borderRadius: 8 }} />
+              <div className="skeleton" style={{ height: 14, width: '100%', borderRadius: 6, marginTop: 10 }} />
+              <div className="skeleton" style={{ height: 14, width: '95%', borderRadius: 6 }} />
+              <div className="skeleton" style={{ height: 14, width: '70%', borderRadius: 6 }} />
+            </div>
+          </div>
         ) : (
           <>
             {queue.length === 0 && (
@@ -248,7 +320,8 @@ export default function Feed({ profile }) {
               const genre = genres[s.genre_id];
               const isToday = daysAgoOf(s.published_at) === 0;
               return (
-                <article key={s._key} className="story" style={{ transform: `translateY(${(i - idx) * 100}%)` }} aria-hidden={i !== idx}>
+                <article key={s._key} className="story" aria-hidden={i !== idx}
+                  style={{ transform: `translateY(calc(${(i - idx) * 100}% + ${dragY || 0}px))`, transition: dragY !== null ? 'none' : undefined }}>
                   <div className="story-img" style={{ background: theme?.color || '#FFD666' }}>
                     {s.image_url ? <img src={s.image_url} alt="" draggable="false" /> : (
                       <>
@@ -258,6 +331,12 @@ export default function Feed({ profile }) {
                     )}
                     {read.current.has(s.id) ? <span className="story-day" style={{ background: '#fff', color: 'var(--ink)' }}>Read ✓</span>
                       : isToday && <span className="story-day">New today</span>}
+                    <div className="story-actions">
+                      <button onClick={() => toggleSave(s)} aria-pressed={saved.has(s.id)} aria-label={saved.has(s.id) ? 'Remove from saved' : 'Save story'} tabIndex={i === idx ? 0 : -1}>
+                        <BookmarkIcon filled={saved.has(s.id)} />
+                      </button>
+                      <button onClick={() => share(s)} aria-label="Share story" tabIndex={i === idx ? 0 : -1}><ShareIcon /></button>
+                    </div>
                     {genre && <span className="story-tag" style={{ background: genre.color || 'var(--ink)', color: tagInk(genre.color) }}>{genre.name}</span>}
                   </div>
                   <div className="story-text">
@@ -301,6 +380,7 @@ export default function Feed({ profile }) {
                 </article>
               );
             })}
+            {pop && <div className="save-pop" key={pop} aria-hidden="true"><BookmarkIcon filled c="#FFCA05" size={96} /></div>}
             <div className="nav-arrows">
               <button onClick={prev} aria-label="Previous story"><Up /></button>
               <button onClick={next} aria-label="Next story"><Down /></button>
@@ -315,10 +395,11 @@ export default function Feed({ profile }) {
           style={{ position: 'absolute', inset: 0, overflowY: 'auto', background: 'var(--ground)', touchAction: 'pan-y', overscrollBehavior: 'contain',
             transform: `translateX(calc(${panel ? '0%' : '100%'} + ${drag || 0}px))`, transition: drag !== null ? 'none' : 'transform 340ms cubic-bezier(.2,.8,.2,1)',
             boxShadow: '-8px 0 24px rgba(21,23,28,0.08)' }}>
-          <DiscoverView embedded onBack={closePanel}
+          <DiscoverView embedded onBack={closePanel} onOpenStory={(st) => { closePanel(); showStory(st); }}
             onGenre={(g) => { closePanel(); setMode({ kind: 'genre', id: g.id, name: g.name }); }} />
         </div>
       )}
+      {toast && <div className="toast" role="status">{toast}</div>}
       {sheet && <InstallSheet onClose={() => setSheet(false)} />}
       {verseStory && <VerseSheet story={verseStory} onClose={() => setVerseStory(null)} onOpenLink={() => openedLink(verseStory)} />}
     </div>
