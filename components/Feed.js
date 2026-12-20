@@ -24,6 +24,41 @@ export default function Feed({ profile }) {
   const [queue, setQueue] = useState([]);
   const [idx, setIdx] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [banner, setBanner] = useState(null); // 'enable' | 'install'
+  const [sheet, setSheet] = useState(false);
+  const [verseStory, setVerseStory] = useState(null);
+  const [partners, setPartners] = useState({});
+  const [follows, setFollows] = useState(new Set());
+  const read = useRef(new Set());
+  const feed = useRef({ cursor: null, archiveDone: false, busy: false, n: 0 });
+  const start = useRef(null);
+  const lastWheel = useRef(0);
+  useActivity(profile.id);
+
+  // Partner pages and who this reader follows
+  useEffect(() => {
+    loadPartners().then(setPartners);
+    myFollows(profile.id).then(setFollows);
+  }, [profile.id]);
+
+  async function toggleFollow(partnerId) {
+    const on = !follows.has(partnerId);
+    const nextSet = new Set(follows); if (on) nextSet.add(partnerId); else nextSet.delete(partnerId);
+    setFollows(nextSet);
+    await setFollow(profile.id, partnerId, on);
+  }
+
+  // Theme colours and genre names/colours, plus the notifications banner
+  useEffect(() => {
+    Promise.all([supabase.from('themes').select('*'), supabase.from('genres').select('*')]).then(([t, g]) => {
+      setThemes(Object.fromEntries((t.data || []).map((x) => [x.id, x])));
+      setGenres(Object.fromEntries((g.data || []).map((x) => [x.id, x])));
+    });
+    const status = pushStatus();
+    if (status === 'default') setBanner('enable');
+    else if (status === 'unsupported' && isIOS() && !isStandalone()) setBanner('install');
+  }, []);
+
   // Read ?genre= from the address (opened from Discover → Genres)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
